@@ -9,6 +9,10 @@
 <meta property="og:image" content="https://diginova-group.github.io/les-delices-de-djenaba/icone.png">
 <meta name="theme-color" content="#361b16">
 <meta name="apple-mobile-web-app-title" content="Délices">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icone.png">
 <link rel="icon" href="icone.png">
 <style>[hidden]{display:none!important}</style>
@@ -158,7 +162,7 @@ const ST={a_confirmer:"À confirmer",nouvelle:"Nouvelle",preparation:"En prépar
 
 const S={shop:null,stale:false,orders:[],user:undefined,role:"",team:[],oerr:"",tab:"commandes",open:null,cart:{},D:null,filt:"encours",q:"",sent:null,info:{}};
 const demo=!FIREBASE_CONFIG;let db;
-const admin=()=>location.hash==="#gestion";
+const admin=()=>location.hash==="#gestion"||/\/gestion\/(index\.html)?$/.test(location.pathname);
 const item=id=>S.shop.items.find(i=>i.id===id);
 
 /* ---------- Données : démonstration ---------- */
@@ -298,7 +302,7 @@ const infos=()=>{const s=S.shop.settings;return[s.proprio,s.mail,s.adresse].filt
 const contactBox=()=>{const s=S.shop.settings;return`<section class="box" style="margin-top:24px;overflow-wrap:anywhere"><h3>Nous contacter</h3>${s.proprio?`<p>${esc(s.proprio)}</p>`:""}<p><a href="tel:+${esc(s.wa)}" style="color:inherit">${telF(s.wa)}</a></p>${s.mail?`<p><a href="mailto:${esc(s.mail)}" style="color:inherit">${esc(s.mail)}</a></p>`:""}${s.adresse?`<p>${esc(s.adresse)}</p>`:""}</section>`};
 const payHash=()=>location.hash.match(/^#payer-(\d{4}-\d{4,6})-(\d{1,9})$/);
 const reste=o=>Math.max(0,(o.total||0)-(o.deposit||0));
-const link=()=>S.shop.settings.url||location.href.split("#")[0];
+const link=()=>location.href.split(/[?#]/)[0].replace(/gestion\/(index\.html)?$/,"").replace(/index\.html$/,"");
 const menuMsg=()=>`Bonjour ! Voici le menu de ${S.shop.settings.nom}, avec les prix. Vous pouvez commander directement ici :\n${link()}`;
 function commandes(){
   const O=S.orders,td=O.filter(o=>today(o.createdAt)&&o.status!=="annulee"&&o.status!=="a_confirmer");
@@ -383,7 +387,7 @@ function livraisons(){
 const drivers=()=>S.team.filter(t=>t.role==="livreur"&&t.active);
 function teamBox(){return S.team.map(t=>`<div class="it"><div style="flex:1"><b>${esc(t.name)}</b><span class="mut sm">${t.role==="gerante"?"Gérante":"Livreur"} · ${esc(t.email)}</span></div><button data-a="toggle" data-id="${esc(t.id)}" style="padding:8px 10px" class="${t.active?"":"or"}">${t.active?"Désactiver":"Réactiver"}</button></div>`).join("")||`<p class="mut" style="margin-top:6px">Aucun compte ajouté pour le moment.</p>`}
 function memberForm(){dlg.innerHTML=`<form id="mf" class="stack"><h2>Ajouter un compte</h2><label>Rôle<select id="m-role"><option value="livreur">Livreur : voit seulement ses livraisons</option><option value="gerante">Gérante : accès complet</option></select></label><label>Nom<input id="m-name" maxlength="60" required></label><label>Téléphone WhatsApp<input id="m-phone" type="tel" maxlength="20" required placeholder="6XX XX XX XX"></label><label>E-mail<input id="m-email" type="email" autocomplete="off" autocapitalize="none" required></label><label>Mot de passe provisoire (6 caractères minimum)<input id="m-pass" type="text" autocomplete="off" autocapitalize="none" minlength="6" required></label><p class="err" id="m-err" role="alert"></p><button class="pri w" id="m-go">Créer le compte</button><button type="button" class="w" data-a="close">Fermer</button></form>`;dlg.showModal()}
-const drvMsg=o=>`Nouvelle livraison\n\nClient : ${o.name}\nTéléphone : ${telF(o.phone)}\nAdresse : ${o.area}${o.note?"\nPrécisions : "+o.note:""}\n${o.paid?"Déjà payée":"À encaisser : "+gnf(reste(o))}\n\n${link()}#gestion`;
+const drvMsg=o=>`Nouvelle livraison\n\nClient : ${o.name}\nTéléphone : ${telF(o.phone)}\nAdresse : ${o.area}${o.note?"\nPrécisions : "+o.note:""}\n${o.paid?"Déjà payée":"À encaisser : "+gnf(reste(o))}\n\n${link()}gestion/`;
 function menu(){return`<p class="mut">Touchez l’image d’un plat pour mettre sa photo. Décochez un plat épuisé : le client ne pourra plus le commander.</p><button class="or w" style="margin-top:12px" data-a="additem">Ajouter un plat</button>
  ${byCat(()=>true).map(([c,L])=>`<section class="pick"><h3 style="margin-top:22px">${esc(c.n)}</h3>${L.map(i=>`<div class="it">${ph(i,"button",`data-a="photo" data-id="${esc(i.id)}" aria-label="Photo de ${esc(i.n)}"`)}<div style="flex:1"><b>${esc(i.n)}</b><div class="px">${price(i)}</div></div><label class="sw" style="margin:0"><input type="checkbox" data-on="${esc(i.id)}" ${i.on?"checked":""} aria-label="${esc(i.n)} disponible"></label><button data-a="edititem" data-id="${esc(i.id)}" style="padding:8px 10px">Modifier</button></div>`).join("")}</section>`).join("")}<input type="file" id="pf" accept="image/*" hidden>`}
 function itemForm(i){dlg.innerHTML=`<form id="if" data-id="${esc(i?.id||"")}" class="stack"><h2>${i?"Modifier le plat":"Ajouter un plat"}</h2><label>Nom<input id="i-n" maxlength="60" required value="${esc(i?.n)}"></label><label>Catégorie<select id="i-c">${S.shop.cats.map(c=>`<option value="${esc(c.id)}" ${i?.c===c.id?"selected":""}>${esc(c.n)}</option>`).join("")}</select></label><label>Type de prix<select id="i-t">${[["fixe","Prix fixe"],["des","À partir de"],["devis","Sur devis"]].map(([k,l])=>`<option value="${k}" ${i?.t===k?"selected":""}>${l}</option>`).join("")}</select></label><label>Prix (GNF)<input id="i-p" inputmode="numeric" value="${i?.p||""}"></label><p class="err" id="i-err" role="alert"></p><button class="pri w">Enregistrer</button>${i?`<button type="button" class="dan w" data-a="delitem" data-id="${esc(i.id)}">Supprimer ce plat</button>`:""}<button type="button" class="w" data-a="close">Fermer</button></form>`;dlg.showModal()}
@@ -450,7 +454,7 @@ document.addEventListener("submit",async e=>{e.preventDefault();const f=e.target
   const o={name:v("c-name"),phone:p,area:v("c-area"),note:v("c-note"),cart:Object.entries(S.cart).map(([i,n])=>i+":"+n).join(",")};let ok=true;try{await db.sendOrder(o)}catch{ok=false}dlg.close();S.sent={o,ok};if(ok)S.cart={};draw()}
  if(f==="if"){const id=e.target.dataset.id,t=v("i-t"),p=num(v("i-p"));if(t!=="devis"&&!p)return $("#i-err").textContent="Indiquez le prix.";const s=clone(S.shop),c=v("i-c"),n={n:v("i-n"),c,t,p};if(id)Object.assign(s.items.find(i=>i.id===id),n);else s.items.push({id:"p"+uid(),e:s.cats.find(x=>x.id===c).e,on:true,v:0,...n});dlg.close();await putShop(s,"Plat enregistré")}
  if(f==="mf"){const t={role:v("m-role"),name:v("m-name"),phone:tel(v("m-phone")),email:v("m-email").toLowerCase(),active:true},er=$("#m-err"),g=$("#m-go");if(!telOk(t.phone))return er.textContent="Vérifiez le numéro de téléphone.";g.disabled=true;g.textContent="Création…";
-  try{await db.addMember(t,$("#m-pass").value);dlg.close();const m=`Bonjour ${t.name}, voici votre accès à ${S.shop.settings.nom}.\n\nLien : ${link()}#gestion\nE-mail : ${t.email}\nJe vous donne le mot de passe à part.`;dlg.innerHTML=`<div class="stack"><h2>Compte créé</h2><p>${esc(t.name)} peut se connecter avec ${esc(t.email)}. Donnez-lui le mot de passe de vive voix.</p><a class="btn wa w" target="_blank" rel="noopener" href="${esc(wa(t.phone,m))}">Envoyer le lien sur WhatsApp</a><button class="w" data-a="close">Fermer</button></div>`;dlg.showModal()}
+  try{await db.addMember(t,$("#m-pass").value);dlg.close();const m=`Bonjour ${t.name}, voici votre accès à ${S.shop.settings.nom}.\n\nLien : ${link()}gestion/\nE-mail : ${t.email}\nJe vous donne le mot de passe à part.`;dlg.innerHTML=`<div class="stack"><h2>Compte créé</h2><p>${esc(t.name)} peut se connecter avec ${esc(t.email)}. Donnez-lui le mot de passe de vive voix.</p><a class="btn wa w" target="_blank" rel="noopener" href="${esc(wa(t.phone,m))}">Envoyer le lien sur WhatsApp</a><button class="w" data-a="close">Fermer</button></div>`;dlg.showModal()}
   catch(x){g.disabled=false;g.textContent="Créer le compte";er.textContent={"auth/email-already-in-use":"Cette adresse a déjà un compte. Utilisez une autre adresse, ou son mot de passe actuel.","auth/invalid-email":"Cette adresse e-mail n’est pas valide.","auth/weak-password":"Mot de passe trop court : 6 caractères minimum.","permission-denied":"Les nouvelles règles Firebase ne sont pas encore publiées."}[x.code]||"Création impossible. Vérifiez la connexion et réessayez."}}
  if(f==="sf"){const w=tel(v("s-wa"));if(!telOk(w))return $("#s-err").textContent="Vérifiez le numéro WhatsApp.";if(v("s-om")&&!telOk(tel(v("s-om"))))return $("#s-err").textContent="Vérifiez le numéro Orange Money.";const s=clone(S.shop);Object.assign(s.settings,{nom:v("s-nom"),wa:w,paiement:v("s-paiement"),om:v("s-om"),omNom:v("s-omNom"),proprio:v("s-proprio"),mail:v("s-mail"),adresse:v("s-adresse")});await putShop(s,"Réglages enregistrés")}});
 let ac;const unlock=()=>{try{ac??=new AudioContext;ac.resume()}catch{}};
