@@ -28,7 +28,7 @@ button,.btn{cursor:pointer;border:0;border-radius:12px;min-height:48px;padding:1
 .w{width:100%}
 :focus-visible{outline:3px solid var(--orf);outline-offset:2px}
 input,select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1.5px solid #bba9a2;border-radius:10px;background:#fff;font-size:17px}
-textarea{min-height:84px}
+textarea{min-height:84px}input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;max-width:100%}html{overflow-x:clip}.box.err{margin-bottom:16px;overflow-wrap:anywhere}
 label{display:block;font-weight:600;margin-top:12px}label>input,label>select,label>textarea{margin-top:5px;font-weight:400}
 .wrap{max-width:760px;margin:auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 130px max(16px,env(safe-area-inset-left,0px))}
 .mut{color:var(--mut)}.sm{font-size:15px}.err{color:var(--rouge);font-weight:600}
@@ -387,7 +387,7 @@ const ding=()=>{if(ac)[0,.25,.5].forEach((d,i)=>{const o=ac.createOscillator(),g
 const busy=()=>dlg.open||(admin()&&!S.open&&["nouvelle","reglages"].includes(S.tab)&&S.user);
 let ids,late;
 dlg.addEventListener("close",()=>{if(late&&!busy()){late=false;draw(1)}});
-function listen(){ids=null;db.onOrders(L=>{const w=L.filter(o=>o.status==="a_confirmer").map(o=>o.id),fresh=ids&&w.some(i=>!ids.has(i));ids=new Set(w);S.orders=L;S.oerr="";if(admin()){if(fresh){ding();toast("Nouvelle commande reçue !")}if(!busy())draw(1);else{late=true;const n=w.length,b=$('.tabs [data-v="commandes"]');if(b)b.textContent="Commandes"+(n?` (${n})`:"")}}},e=>{S.oerr=e.code==="permission-denied"?"Ce compte n’est pas autorisé à voir les commandes.":"Les commandes ne se chargent pas. Vérifiez la connexion.";draw(1)})}
+function listen(){ids=null;db.onOrders(L=>{const w=L.filter(o=>o.status==="a_confirmer").map(o=>o.id),fresh=ids&&w.some(i=>!ids.has(i));ids=new Set(w);S.orders=L;S.oerr="";if(admin()){if(fresh){ding();toast("Nouvelle commande reçue !")}if(!busy())draw(1);else{late=true;const n=w.length,b=$('.tabs [data-v="commandes"]');if(b)b.textContent="Commandes"+(n?` (${n})`:"")}}},e=>{S.oerr=e.code==="permission-denied"?"Connexion réussie avec "+(S.user?.email||"ce compte")+", mais cette adresse n’est pas encore autorisée dans les règles Firebase.":"Les commandes ne se chargent pas. Vérifiez la connexion.";draw(1)})}
 addEventListener("hashchange",()=>draw());
 (async()=>{draw();try{db=demo?demoDb():await fireDb()}catch{app.innerHTML=`<main class="wrap stack"><h1>Connexion impossible</h1><p>Vérifiez votre connexion internet, puis rechargez la page.</p><button class="pri" onclick="location.reload()">Recharger</button></main>`;return}
  db.onShop((s,stale)=>{S.shop=s;S.stale=!!stale;for(const id in S.cart)if(!item(id)?.on)delete S.cart[id];if(!busy())draw(1)});
