@@ -151,11 +151,12 @@ const wa=(t,m)=>"https://wa.me/"+(t||"")+"?text="+encodeURIComponent(m);
 const dt=ms=>new Date(ms).toLocaleString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const dj=s=>s?new Date(s).toLocaleString("fr-FR",{weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"";
 const today=ms=>ms&&new Date(ms).toDateString()===new Date().toDateString();
+const jour=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const clone=o=>JSON.parse(JSON.stringify(o));
 let tt;const toast=m=>{const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3500)};
 const ST={a_confirmer:"À confirmer",nouvelle:"Nouvelle",preparation:"En préparation",livraison:"En livraison",livree:"Livrée",annulee:"Annulée"};
 
-const S={shop:null,stale:false,orders:[],user:undefined,oerr:"",tab:"commandes",open:null,cart:{},D:null,filt:"encours",q:"",sent:null,info:{}};
+const S={shop:null,stale:false,orders:[],user:undefined,role:"",team:[],oerr:"",tab:"commandes",open:null,cart:{},D:null,filt:"encours",q:"",sent:null,info:{}};
 const demo=!FIREBASE_CONFIG;let db;
 const admin=()=>location.hash==="#gestion";
 const item=id=>S.shop.items.find(i=>i.id===id);
@@ -172,7 +173,9 @@ function demoDb(){
    async photo(id){return m.photos[id]},async setPhoto(id,d){m.photos[id]=d;save()},
    async saveOrder(o){const i=m.orders.findIndex(x=>x.id===o.id);i<0?m.orders.push(clone(o)):m.orders[i]=clone(o);save()},
    async sendOrder(o){m.orders.push({...o,id:uid(),source:"lien",status:"a_confirmer",createdAt:Date.now()});save()},
-   async client(t){return m.clients[t]},async saveClient(t,c){m.clients[t]=c;save()},async logout(){},newId:uid};
+   async client(t){return m.clients[t]},async saveClient(t,c){m.clients[t]=c;save()},async logout(){},newId:uid,
+   async role(){return"gerante"},onTeam(f){L.team=f;f(clone(m.team||[]))},async saveMember(t){m.team=(m.team||[]).filter(x=>x.id!==t.id).concat(clone(t));save();L.team?.(clone(m.team))},
+   async addMember(t){t.id=uid();await this.saveMember(t)}};
 }
 /* ---------- Données : Firebase ---------- */
 async function fireDb(){
@@ -180,15 +183,24 @@ async function fireDb(){
   const[A,U,F]=await Promise.all([import(V+"firebase-app.js"),import(V+"firebase-auth.js"),import(V+"firebase-firestore.js")]);
   const a=A.initializeApp(FIREBASE_CONFIG),au=U.getAuth(a);
   let fs;try{fs=F.initializeFirestore(a,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch{fs=F.getFirestore(a)}
-  const D=(...p)=>F.doc(fs,...p);let stop;
+  const D=(...p)=>F.doc(fs,...p);let stops=[];const off=()=>{stops.forEach(f=>f());stops=[]};
+  const rows=s=>s.docs.map(d=>{const o=d.data({serverTimestamps:"estimate"});return{...o,id:d.id,createdAt:o.createdAt.toMillis()}});
   // Hors connexion, Firestore garde l'écriture et l'enverra plus tard : on n'attend pas indéfiniment.
   const soft=p=>Promise.race([p,new Promise(r=>setTimeout(r,4000))]);
   return{
    onShop(f){F.onSnapshot(D("public","shop"),s=>f(s.exists()?s.data():clone(DEF),!s.exists()&&s.metadata.fromCache),()=>f(clone(DEF),true))},
    onAuth(f){U.onAuthStateChanged(au,f)},
    login:(e,p)=>U.signInWithEmailAndPassword(au,e,p),reset:e=>U.sendPasswordResetEmail(au,e),
-   async logout(){stop?.();stop=null;await U.signOut(au)},
-   onOrders(f,err){stop?.();stop=F.onSnapshot(F.query(F.collection(fs,"orders"),F.orderBy("createdAt","desc"),F.limit(300)),s=>f(s.docs.map(d=>{const o=d.data({serverTimestamps:"estimate"});return{...o,id:d.id,createdAt:o.createdAt.toMillis()}})),err)},
+   async logout(){off();await U.signOut(au)},
+   onOrders(f,err){off();stops.push(F.onSnapshot(F.query(F.collection(fs,"orders"),F.orderBy("createdAt","desc"),F.limit(300)),s=>f(rows(s)),err))},
+   // Le livreur ne lit que ses livraisons : celles en cours et celles livrées aujourd'hui.
+   onMine(id,f,err){off();const p={};const w=(k,...c)=>stops.push(F.onSnapshot(F.query(F.collection(fs,"orders"),F.where("driver","==",id),...c),s=>{p[k]=rows(s);if(p.a&&p.b)f([...p.a,...p.b].sort((x,y)=>y.createdAt-x.createdAt))},err));w("a",F.where("status","==","livraison"));w("b",F.where("delivDay","==",jour()))},
+   deliver:(id,x)=>soft(F.updateDoc(D("orders",id),x)),
+   async role(u){let s;try{s=await F.getDoc(D("team",u.uid))}catch{return"gerante"}if(!s.exists())return"gerante";const t=s.data();return t.active?t.role:"inactif"},
+   onTeam(f){stops.push(F.onSnapshot(F.collection(fs,"team"),s=>f(s.docs.map(d=>({...d.data(),id:d.id}))),()=>f([])))},
+   saveMember(t){const{id,...x}=clone(t);return soft(F.setDoc(D("team",id),x))},
+   // Crée le compte dans une connexion à part, pour ne pas déconnecter la gérante.
+   async addMember(t,pass){const b=A.initializeApp(FIREBASE_CONFIG,"equipe"+Date.now());try{const x=U.initializeAuth(b,{persistence:U.inMemoryPersistence});let c;try{c=await U.createUserWithEmailAndPassword(x,t.email,pass)}catch(e){if(e.code!=="auth/email-already-in-use")throw e;try{c=await U.signInWithEmailAndPassword(x,t.email,pass)}catch{throw e}}await F.setDoc(D("team",c.user.uid),clone(t))}finally{A.deleteApp(b).catch(()=>{})}},
    saveShop:s=>soft(F.setDoc(D("public","shop"),clone(s))),
    async photo(id,v){let s;try{s=await F.getDocFromCache(D("photos",id))}catch{}if(!s?.exists()||s.data().v!==v)s=await F.getDoc(D("photos",id));return s.exists()?s.data().d:null},
    setPhoto:(id,d,v)=>soft(F.setDoc(D("photos",id),{d,v})),
@@ -255,7 +267,10 @@ const lines=cart=>String(cart||"").split(",").filter(Boolean).map(p=>{const[id,q
 /* ----- Côté gérante ----- */
 function gestion(){
   if(S.user===undefined)return`<main class="wrap">Chargement…</main>`;
-  if(!S.user)return`<header class="hero"><img src="${LOGO}" alt="Les Délices de Djenaba"></header><main class="wrap"><form id="lf" class="stack"><h1>Espace gérante</h1><label>E-mail<input id="l-mail" type="email" autocomplete="username" required></label><label>Mot de passe<input id="l-pass" type="password" autocomplete="current-password" required></label><p class="err" id="l-err" role="alert"></p><button class="pri w">Se connecter</button><button type="button" class="w" data-a="reset">Mot de passe oublié</button></form></main>`;
+  if(!S.user)return`<header class="hero"><img src="${LOGO}" alt="Les Délices de Djenaba"></header><main class="wrap"><form id="lf" class="stack"><h1>Connexion</h1><label>E-mail<input id="l-mail" type="email" autocomplete="username" required></label><label>Mot de passe<input id="l-pass" type="password" autocomplete="current-password" required></label><p class="err" id="l-err" role="alert"></p><button class="pri w">Se connecter</button><button type="button" class="w" data-a="reset">Mot de passe oublié</button></form></main>`;
+  if(!S.role)return`<main class="wrap">Chargement…</main>`;
+  if(S.role==="inactif")return`<main class="wrap stack"><h1>Compte désactivé</h1><p>Demandez à la gérante de réactiver votre accès.</p><button class="w" data-a="logout">Se déconnecter</button></main>`;
+  if(S.role==="livreur")return livraisons();
   if(S.open)return detail(S.orders.find(o=>o.id===S.open));
   const n=S.orders.filter(o=>o.status==="a_confirmer").length;
   const T={commandes,nouvelle,menu,reglages};
@@ -308,6 +323,7 @@ function detail(o){
   <button class="wa w" data-a="pdf">Envoyer la facture PDF</button><p class="mut sm">Choisissez WhatsApp, puis ${esc(o.name)} (${telF(o.phone)}).</p><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(o.phone,facTxt(o)))}" style="background:var(--soft);color:var(--ink)">Envoyer en message texte</a>
   ${next?`<button class="or w" data-a="step" data-v="${next[0]}">${next[1]}</button>`:""}${o.status==="livraison"?`<button class="or w" data-a="deliver">Livrée</button>`:""}${o.status==="livree"&&!o.paid?`<button class="or w" data-a="pay">Encaisser ${gnf(reste(o))}</button>`:""}
   <article class="fac"><header><h2>${esc(S.shop.settings.nom)}</h2>Facture ${esc(o.num)} · ${dt(o.createdAt)}</header><section><table>${o.lines.map(l=>`<tr><td>${l.q} × ${esc(l.n)}<br><span class="mut sm">${gnf(l.p)} l’unité</span></td><td>${gnf(l.p*l.q)}</td></tr>`).join("")}<tr><td>Livraison</td><td>${o.fee?gnf(o.fee):"Gratuite"}</td></tr><tr class="tot"><td>Total</td><td>${gnf(o.total)}</td></tr>${o.deposit?`<tr><td>Acompte versé</td><td>${gnf(o.deposit)}</td></tr><tr><td><b>Reste à payer</b></td><td><b>${gnf(o.paid?0:reste(o))}</b></td></tr>`:""}</table></section></article>
+  ${o.status==="livraison"||o.driverName?`<div class="box row sp"><span>Livreur : <b style="display:inline">${esc(o.driverName||"aucun")}</b></span>${o.status==="livraison"?`<button data-a="driver" style="background:#fff">Changer</button>`:""}</div>`:""}${o.status==="livraison"&&S.team.find(t=>t.id===o.driver)?.phone?`<a class="btn w" target="_blank" rel="noopener" href="${esc(wa(S.team.find(t=>t.id===o.driver).phone,drvMsg(o)))}">Prévenir le livreur sur WhatsApp</a>`:""}
   ${who}${call}${o.status!=="annulee"&&o.status!=="livree"?`<div class="row"><button class="g" data-a="edit">Modifier</button><button class="g dan" data-a="cancel">Annuler</button></div>`:""}</main>`;
 }
 function facTxt(o){const s=S.shop.settings;return[`*${s.nom.toUpperCase()}*`,`Facture ${o.num} du ${new Date(o.createdAt).toLocaleDateString("fr-FR")}`,"",`Bonjour ${o.name}, merci pour votre commande !`,"",...o.lines.map(l=>`${l.q} × ${l.n} : ${gnf(l.p*l.q)}`),`Livraison : ${o.fee?gnf(o.fee):"gratuite"}`,"",`*TOTAL : ${gnf(o.total)}*`,...(o.deposit?[`Acompte versé : ${gnf(o.deposit)}`,`*Reste à payer : ${gnf(o.paid?0:reste(o))}*`]:[]),o.paid?"Facture payée. Merci !":`Paiement : ${s.paiement}${s.om?` (Orange Money : ${s.om})`:""}`,"",`Adresse : ${o.area}`,...(o.date?[`Livraison prévue : ${dj(o.date)}`]:[]),...(o.cake?[`Texte sur le gâteau : ${o.cake}`]:[]),"",`Contact : ${telF(s.wa)}`].join("\n")}
@@ -336,10 +352,24 @@ async function facPdf(o){
 // Le PDF est préparé dès l'ouverture : l'iPhone n'autorise le partage que juste après le toucher.
 let pdf={};
 const pdfFor=o=>{const k=JSON.stringify([o,S.shop.settings]);if(pdf.k!==k){pdf={k};pdf.p=facPdf(o).then(f=>pdf.k===k?pdf.f=f:f);pdf.p.catch(()=>{if(pdf.k===k)pdf={}})}return pdf};
+const mapUrl=a=>"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(a+", Conakry");
+function livraisons(){
+  const A=S.orders.filter(o=>o.status==="livraison"),B=S.orders.filter(o=>o.status==="livree"),cash=B.filter(o=>o.paid&&o.method==="Espèces").reduce((s,o)=>s+reste(o),0);
+  return`<header class="top"><div><h1>Mes livraisons</h1></div></header><main class="wrap">${S.oerr?`<p class="box err">${esc(S.oerr)}</p>`:""}<div class="day"><div><strong>${A.length}</strong>à livrer</div><div><strong>${fmt(cash)}</strong>GNF en espèces à remettre</div></div>
+  ${A.map(o=>`<article class="fac" style="margin-top:14px"><section class="stack"><h2>${esc(o.name)}</h2><p>${esc(o.area)}${o.date?`<br>Pour : ${dj(o.date)}`:""}${o.note?`<br>Précisions : ${esc(o.note)}`:""}</p><p>${o.lines.map(l=>`${l.q} × ${esc(l.n)}`).join("<br>")}</p><p class="px">${o.paid?"Déjà payée":"À encaisser : "+gnf(reste(o))}</p>
+   <div class="row"><a class="btn g" href="tel:+${o.phone}">Appeler</a><a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${o.phone}">WhatsApp</a><a class="btn g" target="_blank" rel="noopener" href="${esc(mapUrl(o.area))}">Carte</a></div><button class="or w" data-a="mydeliver" data-id="${esc(o.id)}">Livrée</button></section></article>`).join("")||`<p class="box" style="margin-top:14px">Aucune livraison en attente.</p>`}
+  ${B.length?`<h2 style="margin-top:26px">Livrées aujourd’hui</h2>${B.map(o=>`<div class="row sp" style="padding:10px 0;border-bottom:1px solid var(--line)"><span>${esc(o.name)}</span><b>${o.paid?gnf(reste(o))+" · "+esc(o.method):"Non payée"}</b></div>`).join("")}`:""}
+  <button class="w" style="margin-top:26px" data-a="logout">Se déconnecter</button></main>`;
+}
+const drivers=()=>S.team.filter(t=>t.role==="livreur"&&t.active);
+function teamBox(){return S.team.map(t=>`<div class="it"><div style="flex:1"><b>${esc(t.name)}</b><span class="mut sm">${t.role==="gerante"?"Gérante":"Livreur"} · ${esc(t.email)}</span></div><button data-a="toggle" data-id="${esc(t.id)}" style="padding:8px 10px" class="${t.active?"":"or"}">${t.active?"Désactiver":"Réactiver"}</button></div>`).join("")||`<p class="mut" style="margin-top:6px">Aucun compte ajouté pour le moment.</p>`}
+function memberForm(){dlg.innerHTML=`<form id="mf" class="stack"><h2>Ajouter un compte</h2><label>Rôle<select id="m-role"><option value="livreur">Livreur : voit seulement ses livraisons</option><option value="gerante">Gérante : accès complet</option></select></label><label>Nom<input id="m-name" maxlength="60" required></label><label>Téléphone WhatsApp<input id="m-phone" type="tel" maxlength="20" required placeholder="6XX XX XX XX"></label><label>E-mail<input id="m-email" type="email" autocomplete="off" autocapitalize="none" required></label><label>Mot de passe provisoire (6 caractères minimum)<input id="m-pass" type="text" autocomplete="off" autocapitalize="none" minlength="6" required></label><p class="err" id="m-err" role="alert"></p><button class="pri w" id="m-go">Créer le compte</button><button type="button" class="w" data-a="close">Fermer</button></form>`;dlg.showModal()}
+const drvMsg=o=>`Nouvelle livraison\n\nClient : ${o.name}\nTéléphone : ${telF(o.phone)}\nAdresse : ${o.area}${o.note?"\nPrécisions : "+o.note:""}\n${o.paid?"Déjà payée":"À encaisser : "+gnf(reste(o))}\n\n${link()}#gestion`;
 function menu(){return`<p class="mut">Touchez l’image d’un plat pour mettre sa photo. Décochez un plat épuisé : le client ne pourra plus le commander.</p><button class="or w" style="margin-top:12px" data-a="additem">Ajouter un plat</button>
  ${byCat(()=>true).map(([c,L])=>`<section class="pick"><h3 style="margin-top:22px">${esc(c.n)}</h3>${L.map(i=>`<div class="it">${ph(i,"button",`data-a="photo" data-id="${esc(i.id)}" aria-label="Photo de ${esc(i.n)}"`)}<div style="flex:1"><b>${esc(i.n)}</b><div class="px">${price(i)}</div></div><label class="sw" style="margin:0"><input type="checkbox" data-on="${esc(i.id)}" ${i.on?"checked":""} aria-label="${esc(i.n)} disponible"></label><button data-a="edititem" data-id="${esc(i.id)}" style="padding:8px 10px">Modifier</button></div>`).join("")}</section>`).join("")}<input type="file" id="pf" accept="image/*" hidden>`}
 function itemForm(i){dlg.innerHTML=`<form id="if" data-id="${esc(i?.id||"")}" class="stack"><h2>${i?"Modifier le plat":"Ajouter un plat"}</h2><label>Nom<input id="i-n" maxlength="60" required value="${esc(i?.n)}"></label><label>Catégorie<select id="i-c">${S.shop.cats.map(c=>`<option value="${esc(c.id)}" ${i?.c===c.id?"selected":""}>${esc(c.n)}</option>`).join("")}</select></label><label>Type de prix<select id="i-t">${[["fixe","Prix fixe"],["des","À partir de"],["devis","Sur devis"]].map(([k,l])=>`<option value="${k}" ${i?.t===k?"selected":""}>${l}</option>`).join("")}</select></label><label>Prix (GNF)<input id="i-p" inputmode="numeric" value="${i?.p||""}"></label><p class="err" id="i-err" role="alert"></p><button class="pri w">Enregistrer</button>${i?`<button type="button" class="dan w" data-a="delitem" data-id="${esc(i.id)}">Supprimer ce plat</button>`:""}<button type="button" class="w" data-a="close">Fermer</button></form>`;dlg.showModal()}
 function reglages(){const s=S.shop.settings;return`<form id="sf"><label>Nom affiché sur la facture<input id="s-nom" maxlength="60" required value="${esc(s.nom)}"></label><label>Numéro WhatsApp des commandes<input id="s-wa" type="tel" required value="${esc(telF(s.wa))}"></label><label>Moyens de paiement<input id="s-paiement" maxlength="120" value="${esc(s.paiement)}"></label><label>Numéro Orange Money (affiché sur la facture)<input id="s-om" type="tel" maxlength="24" value="${esc(s.om)}" placeholder="Facultatif"></label><p class="err" id="s-err" role="alert"></p><button class="pri w" style="margin-top:10px">Enregistrer</button></form>
+ <h2 style="margin-top:28px">Équipe</h2><div id="team">${teamBox()}</div><button class="or w" style="margin-top:12px" data-a="addmember">Ajouter un compte</button>
  <div class="box" style="margin-top:24px"><b>Lien du menu à partager</b><p style="overflow-wrap:anywhere">${esc(link())}</p></div>${demo?"":`<button class="w" style="margin-top:20px" data-a="logout">Se déconnecter</button>`}`}
 function ask(title,btns){dlg.innerHTML=`<div class="stack"><h2>${esc(title)}</h2>${btns.map((b,i)=>`<button class="w ${b[1]}" data-i="${i}">${esc(b[0])}</button>`).join("")}<button class="w" data-a="close">Retour</button></div>`;dlg.showModal();return new Promise(r=>{dlg.onclick=e=>{const b=e.target.closest("[data-i]");if(b){dlg.close();r(+b.dataset.i)}};dlg.onclose=()=>{dlg.onclick=dlg.onclose=null;setTimeout(()=>r(-1))}})}
 
@@ -347,7 +377,8 @@ function ask(title,btns){dlg.innerHTML=`<div class="stack"><h2>${esc(title)}</h2
 const cur=()=>clone(S.orders.find(o=>o.id===S.open));
 async function put(o,msg){try{await db.saveOrder(o);if(msg)toast(msg)}catch{toast("Enregistrement impossible. Vérifiez la connexion et réessayez.")}}
 async function putShop(s,msg){try{await db.saveShop(s);toast(msg)}catch{toast("Enregistrement impossible. Vérifiez la connexion et réessayez.")}}
-const pay=async(o,title)=>{const r=await ask(title,[["Payé en espèces","or"],["Payé par Orange Money","or"],["Pas encore payé",""]]);if(r<0)return null;if(r<2){o.paid=true;o.paidAt=Date.now();o.method=["Espèces","Orange Money"][r]}return o};
+async function choose(o){const L=drivers(),i=await ask("Qui fait la livraison ?",[...L.map(t=>[t.name,"or"]),["Sans livreur",""]]);if(i<0)return false;o.driver=L[i]?.id||"";o.driverName=L[i]?.name||"";return true}
+const pay=async(o,title)=>{if(o.paid)return await ask(title,[["Confirmer la livraison","or"]])===0?o:null;const r=await ask(title,[["Payé en espèces","or"],["Payé par Orange Money","or"],["Pas encore payé",""]]);if(r<0)return null;if(r<2){o.paid=true;o.paidAt=Date.now();o.method=["Espèces","Orange Money"][r]}return o};
 function bump(id,d){const D=admin()?S.D:S,c=D.cart;c[id]=Math.min(99,Math.max(0,(c[id]||0)+d));if(!c[id])delete c[id];document.querySelectorAll(`[data-q="${CSS.escape(id)}"]`).forEach(e=>e.innerHTML=qty(esc(id),c[id]||0));if(admin()){$("#d-px").innerHTML=pxBox();$("#d-tot").textContent=gnf(dTotal())}else{const s=cartSum(c);$("#cb").hidden=!s.n;$("#cbt").textContent=`${s.n} article${s.n>1?"s":""} · ${sumTxt(s)}`}}
 function toDraft(o){const L=o.lines||lines(o.cart),D=blank();Object.assign(D,{edit:o.id,phone:telF(o.phone),name:o.name,area:o.area,note:o.note||"",date:o.date||"",cake:o.cake||"",fee:o.fee??"",deposit:o.deposit||""});let lost=0;for(const l of L){if(!item(l.id)){lost++;continue}D.cart[l.id]=l.q;if(o.lines)D.px[l.id]=String(l.p)}S.D=D;S.open=null;S.tab="nouvelle";draw();if(lost)toast("Un article n’est plus au menu et a été retiré : vérifiez avec le client.")}
 async function saveDraft(){
@@ -367,10 +398,13 @@ const A={
  more:b=>bump(b.dataset.id,1),less:b=>bump(b.dataset.id,-1),checkout,close(){dlg.close()},again(){S.sent=null;draw()},
  tab(b){S.tab=b.dataset.v;S.open=null;draw()},filt(b){S.filt=b.dataset.v;draw(1)},open(b){S.open=b.dataset.id;draw()},back(){S.open=null;draw()},
  clear(){S.D=null;draw()},save:saveDraft,confirm(){toDraft(cur())},edit(){toDraft(cur())},
- async step(b){const o=cur();o.status=b.dataset.v;await put(o,ST[o.status])},
- async deliver(){const o=await pay(cur(),"Commande livrée");if(o){o.status="livree";await put(o,"Commande livrée")}},
+ async step(b){const o=cur();if(b.dataset.v==="livraison"&&!await choose(o))return;o.status=b.dataset.v;await put(o,ST[o.status])},
+ async deliver(){const o=await pay(cur(),"Commande livrée");if(o){o.status="livree";o.deliveredAt=Date.now();o.delivDay=jour();await put(o,"Commande livrée")}},
  async pay(){const o=await pay(cur(),"Encaisser");if(o?.paid)await put(o,"Paiement enregistré")},
  async cancel(){const o=cur();if(await ask("Annuler cette commande ?",[["Oui, annuler","dan"]])===0){o.status="annulee";await put(o,"Commande annulée")}},
+async driver(){const o=cur();if(await choose(o))await put(o,"Livreur : "+(o.driverName||"aucun"))},
+ async mydeliver(b){const o=await pay(clone(S.orders.find(x=>x.id===b.dataset.id)),"Commande livrée");if(!o)return;const x={status:"livree",paid:!!o.paid,deliveredAt:Date.now(),delivDay:jour()};if(o.paid&&o.paidAt)Object.assign(x,{paidAt:o.paidAt,method:o.method});try{await db.deliver(o.id,x);toast("Livraison enregistrée")}catch{toast("Enregistrement impossible. Vérifiez la connexion et réessayez.")}},
+ addmember(){memberForm()},async toggle(b){const t=clone(S.team.find(x=>x.id===b.dataset.id));if(t.active&&await ask(`Désactiver l’accès de ${t.name} ?`,[["Oui, désactiver","dan"]])!==0)return;t.active=!t.active;try{await db.saveMember(t);toast(t.active?"Accès réactivé":"Accès désactivé")}catch{toast("Enregistrement impossible. Réessayez.")}},
  async pdf(){let f;try{const c=pdfFor(cur());f=c.f||await c.p}catch{return toast("Le PDF n’a pas pu être créé. Réessayez.")}
   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=="AbortError")toast("Touchez le bouton encore une fois.")}return}
   const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast("Facture PDF téléchargée")},
@@ -394,6 +428,9 @@ document.addEventListener("submit",async e=>{e.preventDefault();const f=e.target
  if(f==="cf"){const p=tel(v("c-phone"));if(!telOk(p))return $("#c-err").textContent="Vérifiez votre numéro : 9 chiffres, par exemple 6XX XX XX XX.";const g=$("#c-go");g.disabled=true;g.textContent="Envoi…";
   const o={name:v("c-name"),phone:p,area:v("c-area"),note:v("c-note"),cart:Object.entries(S.cart).map(([i,n])=>i+":"+n).join(",")};let ok=true;try{await db.sendOrder(o)}catch{ok=false}dlg.close();S.sent={o,ok};if(ok)S.cart={};draw()}
  if(f==="if"){const id=e.target.dataset.id,t=v("i-t"),p=num(v("i-p"));if(t!=="devis"&&!p)return $("#i-err").textContent="Indiquez le prix.";const s=clone(S.shop),c=v("i-c"),n={n:v("i-n"),c,t,p};if(id)Object.assign(s.items.find(i=>i.id===id),n);else s.items.push({id:"p"+uid(),e:s.cats.find(x=>x.id===c).e,on:true,v:0,...n});dlg.close();await putShop(s,"Plat enregistré")}
+ if(f==="mf"){const t={role:v("m-role"),name:v("m-name"),phone:tel(v("m-phone")),email:v("m-email").toLowerCase(),active:true},er=$("#m-err"),g=$("#m-go");if(!telOk(t.phone))return er.textContent="Vérifiez le numéro de téléphone.";g.disabled=true;g.textContent="Création…";
+  try{await db.addMember(t,$("#m-pass").value);dlg.close();const m=`Bonjour ${t.name}, voici votre accès à ${S.shop.settings.nom}.\n\nLien : ${link()}#gestion\nE-mail : ${t.email}\nJe vous donne le mot de passe à part.`;dlg.innerHTML=`<div class="stack"><h2>Compte créé</h2><p>${esc(t.name)} peut se connecter avec ${esc(t.email)}. Donnez-lui le mot de passe de vive voix.</p><a class="btn wa w" target="_blank" rel="noopener" href="${esc(wa(t.phone,m))}">Envoyer le lien sur WhatsApp</a><button class="w" data-a="close">Fermer</button></div>`;dlg.showModal()}
+  catch(x){g.disabled=false;g.textContent="Créer le compte";er.textContent={"auth/email-already-in-use":"Cette adresse a déjà un compte. Utilisez une autre adresse, ou son mot de passe actuel.","auth/invalid-email":"Cette adresse e-mail n’est pas valide.","auth/weak-password":"Mot de passe trop court : 6 caractères minimum.","permission-denied":"Les nouvelles règles Firebase ne sont pas encore publiées."}[x.code]||"Création impossible. Vérifiez la connexion et réessayez."}}
  if(f==="sf"){const w=tel(v("s-wa"));if(!telOk(w))return $("#s-err").textContent="Vérifiez le numéro WhatsApp.";const s=clone(S.shop);Object.assign(s.settings,{nom:v("s-nom"),wa:w,paiement:v("s-paiement"),om:v("s-om")});await putShop(s,"Réglages enregistrés")}});
 let ac;const unlock=()=>{try{ac??=new AudioContext;ac.resume()}catch{}};
 const ding=()=>{if(ac)[0,.25,.5].forEach((d,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=[660,880,1100][i];g.gain.setValueAtTime(.3,ac.currentTime+d);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d+.24);o.connect(g).connect(ac.destination);o.start(ac.currentTime+d);o.stop(ac.currentTime+d+.25)})};
@@ -401,11 +438,11 @@ const ding=()=>{if(ac)[0,.25,.5].forEach((d,i)=>{const o=ac.createOscillator(),g
 const busy=()=>dlg.open||(admin()&&!S.open&&["nouvelle","reglages"].includes(S.tab)&&S.user);
 let ids,late;
 dlg.addEventListener("close",()=>{if(late&&!busy()){late=false;draw(1)}});
-function listen(){ids=null;db.onOrders(L=>{const w=L.filter(o=>o.status==="a_confirmer").map(o=>o.id),fresh=ids&&w.some(i=>!ids.has(i));ids=new Set(w);S.orders=L;S.oerr="";if(admin()){if(fresh){ding();toast("Nouvelle commande reçue !")}if(!busy())draw(1);else{late=true;const n=w.length,b=$('.tabs [data-v="commandes"]');if(b)b.textContent="Commandes"+(n?` (${n})`:"")}}},e=>{S.oerr=e.code==="permission-denied"?"Connexion réussie avec "+(S.user?.email||"ce compte")+", mais cette adresse n’est pas encore autorisée dans les règles Firebase.":"Les commandes ne se chargent pas. Vérifiez la connexion.";draw(1)})}
+function listen(){ids=null;const mine=S.role==="livreur";(mine?(f,e)=>db.onMine(S.user.uid,f,e):db.onOrders.bind(db))(L=>{const w=L.filter(o=>o.status===(mine?"livraison":"a_confirmer")).map(o=>o.id),fresh=ids&&w.some(i=>!ids.has(i));ids=new Set(w);S.orders=L;S.oerr="";if(admin()){if(fresh){ding();toast(mine?"Nouvelle livraison !":"Nouvelle commande reçue !")}if(!busy())draw(1);else{late=true;const n=w.length,b=$('.tabs [data-v="commandes"]');if(b)b.textContent="Commandes"+(n?` (${n})`:"")}}},e=>{S.oerr=e.code==="permission-denied"?"Connexion réussie avec "+(S.user?.email||"ce compte")+", mais cette adresse n’est pas encore autorisée dans les règles Firebase.":"Les commandes ne se chargent pas. Vérifiez la connexion.";draw(1)});if(!mine)db.onTeam(T=>{S.team=T.sort((a,b)=>a.name.localeCompare(b.name));const e=$("#team");if(e)e.innerHTML=teamBox();else if(!busy()&&S.open)draw(1)})}
 addEventListener("hashchange",()=>draw());
 (async()=>{draw();try{db=demo?demoDb():await fireDb()}catch{app.innerHTML=`<main class="wrap stack"><h1>Connexion impossible</h1><p>Vérifiez votre connexion internet, puis rechargez la page.</p><button class="pri" onclick="location.reload()">Recharger</button></main>`;return}
  db.onShop((s,stale)=>{S.shop=s;S.stale=!!stale;for(const id in S.cart)if(!item(id)?.on)delete S.cart[id];if(!busy())draw(1)});
- db.onAuth(u=>{S.user=u||null;if(u)listen();if(admin())draw()})})();
+ db.onAuth(async u=>{S.user=u||null;S.role="";S.orders=[];S.team=[];S.open=null;S.oerr="";S.tab="commandes";if(admin())draw();if(!u)return;S.role=await db.role(u);if(S.user!==u)return;if(S.role!=="inactif")listen();if(admin())draw()})})();
 </script>
 </body>
 </html>
