@@ -213,6 +213,7 @@ function draw(keep){
   const y=scrollY;
   const bar=demo?`<div class="demo">Version d’essai : rien n’est envoyé en ligne.<br><button data-a="view" data-v="" aria-pressed="${!admin()}">Vue du client</button><button data-a="view" data-v="gestion" aria-pressed="${admin()}">Vue de la gérante</button></div>`:"";
   app.innerHTML=bar+(!S.shop?`<div class="hero"><img src="${LOGO}" alt="Les Délices de Djenaba"><p>Chargement…</p></div>`:admin()?gestion():client());
+  const op=admin()&&S.user&&S.open&&S.orders.find(o=>o.id===S.open);if(op?.lines)pdfFor(op);
   app.querySelectorAll("[data-photo]").forEach(e=>seen.observe(e));
   scrollTo(0,keep?y:0);
 }
@@ -304,7 +305,7 @@ function detail(o){
   if(w)return head+`<main class="wrap stack">${who}${call}<div class="box">${lines(o.cart).map(l=>`<div class="row sp"><span>${l.q} × ${esc(l.n)}</span><b>${l.t==="devis"?"Sur devis":gnf(l.p*l.q)}</b></div>`).join("")}</div><p class="mut">Ajoutez les frais de livraison pour confirmer et faire la facture.</p><button class="or w" data-a="confirm">Confirmer cette commande</button><button class="dan w" data-a="cancel">Refuser</button></main>`;
   const next={nouvelle:["preparation","Commencer la préparation"],preparation:["livraison","Partie en livraison"]}[o.status];
   return head+`<main class="wrap stack"><p><span class="st ${esc(o.status)}">${ST[o.status]}</span> ${o.paid?`<b style="color:var(--vert)">Payée (${esc(o.method)})</b>`:""}</p>
-  <a class="btn wa w" target="_blank" rel="noopener" href="${esc(wa(o.phone,facTxt(o)))}">Envoyer la facture sur WhatsApp</a><button class="w" data-a="img">Facture en image</button>
+  <button class="wa w" data-a="pdf">Envoyer la facture PDF</button><p class="mut sm">Choisissez WhatsApp, puis ${esc(o.name)} (${telF(o.phone)}).</p><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(o.phone,facTxt(o)))}" style="background:var(--soft);color:var(--ink)">Envoyer en message texte</a>
   ${next?`<button class="or w" data-a="step" data-v="${next[0]}">${next[1]}</button>`:""}${o.status==="livraison"?`<button class="or w" data-a="deliver">Livrée</button>`:""}${o.status==="livree"&&!o.paid?`<button class="or w" data-a="pay">Encaisser ${gnf(reste(o))}</button>`:""}
   <article class="fac"><header><h2>${esc(S.shop.settings.nom)}</h2>Facture ${esc(o.num)} · ${dt(o.createdAt)}</header><section><table>${o.lines.map(l=>`<tr><td>${l.q} × ${esc(l.n)}<br><span class="mut sm">${gnf(l.p)} l’unité</span></td><td>${gnf(l.p*l.q)}</td></tr>`).join("")}<tr><td>Livraison</td><td>${o.fee?gnf(o.fee):"Gratuite"}</td></tr><tr class="tot"><td>Total</td><td>${gnf(o.total)}</td></tr>${o.deposit?`<tr><td>Acompte versé</td><td>${gnf(o.deposit)}</td></tr><tr><td><b>Reste à payer</b></td><td><b>${gnf(o.paid?0:reste(o))}</b></td></tr>`:""}</table></section></article>
   ${who}${call}${o.status!=="annulee"&&o.status!=="livree"?`<div class="row"><button class="g" data-a="edit">Modifier</button><button class="g dan" data-a="cancel">Annuler</button></div>`:""}</main>`;
@@ -318,11 +319,23 @@ async function facImg(o){
   add(`Facture ${o.num}`,new Date(o.createdAt).toLocaleDateString("fr-FR"),B);add("Client : "+o.name);add("Tél. : "+telF(o.phone));add("Adresse : "+o.area);if(o.date)add("Livraison prévue : "+dj(o.date));
   o.lines.forEach((l,i)=>add(`${l.q} × ${l.n}`,gnf(l.p*l.q),N,54,!i));add("Livraison",o.fee?gnf(o.fee):"Gratuite",N,60);add("TOTAL",gnf(o.total),T,86,true);
   if(o.deposit){add("Acompte versé",gnf(o.deposit));add("Reste à payer",gnf(o.paid?0:reste(o)),B,56)}
-  add(o.paid?"Facture payée. Merci !":"Paiement : "+s.paiement+(s.om?` (${s.om})`:""),"",N,60);add("Contact : "+telF(s.wa));
-  const lh=520,H=lh+50+rows.reduce((a,r)=>a+r.h+(r.line?34:0),0)+50;c.width=W;c.height=H;x.fillStyle="#fff";x.fillRect(0,0,W,H);x.fillStyle="#361b16";x.fillRect(0,0,W,lh);const iw=lh*m.width/m.height;x.drawImage(m,(W-iw)/2,0,iw,lh);for(const[a,b]of[[(W-iw)/2,(W-iw)/2+130],[(W+iw)/2,(W+iw)/2-130]]){const g=x.createLinearGradient(a,0,b,0);g.addColorStop(0,"#361b16");g.addColorStop(1,"#361b1600");x.fillStyle=g;x.fillRect(Math.min(a,b)-1,0,132,lh)}
+  add(o.paid?"Facture payée. Merci !":"Paiement : "+s.paiement+(s.om?` (${s.om})`:""),"",N,60);add("Merci pour votre confiance !");
+  const lh=620,li=520,H=lh+50+rows.reduce((a,r)=>a+r.h+(r.line?34:0),0)+50;c.width=W*2;c.height=H*2;x.scale(2,2);x.fillStyle="#fff";x.fillRect(0,0,W,H);x.fillStyle="#361b16";x.fillRect(0,0,W,lh);const iw=li*m.width/m.height;x.drawImage(m,(W-iw)/2,0,iw,li);for(const[a,b]of[[(W-iw)/2,(W-iw)/2+130],[(W+iw)/2,(W+iw)/2-130]]){const g=x.createLinearGradient(a,0,b,0);g.addColorStop(0,"#361b16");g.addColorStop(1,"#361b1600");x.fillStyle=g;x.fillRect(Math.min(a,b)-1,0,132,li)}x.textAlign="center";x.fillStyle="#f0b455";x.font="bold 40px system-ui,sans-serif";x.fillText("Tél. / WhatsApp : "+telF(s.wa),W/2,570);
   let y=lh+50;for(const r of rows){if(r.line){x.fillStyle="#361b16";x.fillRect(P,y+6,W-2*P,3);y+=34}y+=r.h;x.font=r.f;x.fillStyle="#2a1511";x.textAlign="left";x.fillText(r.l,P,y-10);if(r.r){x.textAlign="right";x.fillText(r.r,W-P,y-10)}}
-  return c.toDataURL("image/jpeg",.9);
+  return{d:c.toDataURL("image/jpeg",.88),w:c.width,h:c.height};
 }
+// PDF d'une page : l'image de la facture posée sur une feuille A4 (plus haute si la commande est longue).
+async function facPdf(o){
+  const{d,w,h}=await facImg(o),img=atob(d.split(",")[1]),pw=595,ih=Math.round(pw*h/w),H=Math.max(842,ih);
+  const draw=`q ${pw} 0 0 ${ih} 0 ${H-ih} cm /F Do Q`;
+  const ob=["<</Type/Catalog/Pages 2 0 R>>","<</Type/Pages/Kids[3 0 R]/Count 1>>",`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pw} ${H}]/Contents 4 0 R/Resources<</XObject<</F 5 0 R>>>>>>`,`<</Length ${draw.length}>>stream\n${draw}\nendstream`,`<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.length}>>stream\n${img}\nendstream`];
+  let p="%PDF-1.4\n";const at=ob.map((b,i)=>{const n=p.length;p+=`${i+1} 0 obj\n${b}\nendobj\n`;return n}),x=p.length;
+  p+=`xref\n0 6\n0000000000 65535 f \n${at.map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  return new File([Uint8Array.from(p,c=>c.charCodeAt(0))],`Facture-${o.num}.pdf`,{type:"application/pdf"});
+}
+// Le PDF est préparé dès l'ouverture : l'iPhone n'autorise le partage que juste après le toucher.
+let pdf={};
+const pdfFor=o=>{const k=JSON.stringify([o,S.shop.settings]);if(pdf.k!==k){pdf={k};pdf.p=facPdf(o).then(f=>pdf.k===k?pdf.f=f:f);pdf.p.catch(()=>{if(pdf.k===k)pdf={}})}return pdf};
 function menu(){return`<p class="mut">Touchez l’image d’un plat pour mettre sa photo. Décochez un plat épuisé : le client ne pourra plus le commander.</p><button class="or w" style="margin-top:12px" data-a="additem">Ajouter un plat</button>
  ${byCat(()=>true).map(([c,L])=>`<section class="pick"><h3 style="margin-top:22px">${esc(c.n)}</h3>${L.map(i=>`<div class="it">${ph(i,"button",`data-a="photo" data-id="${esc(i.id)}" aria-label="Photo de ${esc(i.n)}"`)}<div style="flex:1"><b>${esc(i.n)}</b><div class="px">${price(i)}</div></div><label class="sw" style="margin:0"><input type="checkbox" data-on="${esc(i.id)}" ${i.on?"checked":""} aria-label="${esc(i.n)} disponible"></label><button data-a="edititem" data-id="${esc(i.id)}" style="padding:8px 10px">Modifier</button></div>`).join("")}</section>`).join("")}<input type="file" id="pf" accept="image/*" hidden>`}
 function itemForm(i){dlg.innerHTML=`<form id="if" data-id="${esc(i?.id||"")}" class="stack"><h2>${i?"Modifier le plat":"Ajouter un plat"}</h2><label>Nom<input id="i-n" maxlength="60" required value="${esc(i?.n)}"></label><label>Catégorie<select id="i-c">${S.shop.cats.map(c=>`<option value="${esc(c.id)}" ${i?.c===c.id?"selected":""}>${esc(c.n)}</option>`).join("")}</select></label><label>Type de prix<select id="i-t">${[["fixe","Prix fixe"],["des","À partir de"],["devis","Sur devis"]].map(([k,l])=>`<option value="${k}" ${i?.t===k?"selected":""}>${l}</option>`).join("")}</select></label><label>Prix (GNF)<input id="i-p" inputmode="numeric" value="${i?.p||""}"></label><p class="err" id="i-err" role="alert"></p><button class="pri w">Enregistrer</button>${i?`<button type="button" class="dan w" data-a="delitem" data-id="${esc(i.id)}">Supprimer ce plat</button>`:""}<button type="button" class="w" data-a="close">Fermer</button></form>`;dlg.showModal()}
@@ -358,8 +371,9 @@ const A={
  async deliver(){const o=await pay(cur(),"Commande livrée");if(o){o.status="livree";await put(o,"Commande livrée")}},
  async pay(){const o=await pay(cur(),"Encaisser");if(o?.paid)await put(o,"Paiement enregistré")},
  async cancel(){const o=cur();if(await ask("Annuler cette commande ?",[["Oui, annuler","dan"]])===0){o.status="annulee";await put(o,"Commande annulée")}},
- async img(){const o=cur(),d=await facImg(o),name=`facture-${o.num}.jpg`,f=new File([Uint8Array.from(atob(d.split(",")[1]),c=>c.charCodeAt(0))],name,{type:"image/jpeg"});
-  dlg.innerHTML=`<div class="stack"><h2>Facture en image</h2><img alt="Facture ${esc(o.num)}" src="${d}" style="width:100%;border:1px solid var(--line)">${navigator.canShare?.({files:[f]})?`<button class="wa w" id="shr">Partager l’image</button>`:`<a class="btn wa w" download="${name}" href="${d}">Télécharger l’image</a>`}<button class="w" data-a="close">Fermer</button></div>`;dlg.showModal();$("#shr")?.addEventListener("click",()=>navigator.share({files:[f]}).catch(e=>{if(e.name!=="AbortError")toast("Le partage n’a pas marché. Appuyez longuement sur l’image pour l’enregistrer.")}))},
+ async pdf(){let f;try{const c=pdfFor(cur());f=c.f||await c.p}catch{return toast("Le PDF n’a pas pu être créé. Réessayez.")}
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=="AbortError")toast("Touchez le bouton encore une fois.")}return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast("Facture PDF téléchargée")},
  photo(b){const p=$("#pf");p.dataset.id=b.dataset.id;p.value="";p.click()},additem(){itemForm()},edititem(b){itemForm(item(b.dataset.id))},
  async delitem(b){const id=b.dataset.id,n=item(id).n;dlg.close();if(await ask(`Supprimer « ${n} » ?`,[["Oui, supprimer","dan"]])===0){const s=clone(S.shop);s.items=s.items.filter(i=>i.id!==id);await putShop(s,"Plat supprimé")}},
  async logout(){await db.logout()},async reset(){const m=$("#l-mail").value.trim();if(!m)return $("#l-err").textContent="Écrivez d’abord votre e-mail.";try{await db.reset(m)}catch{}toast("Si ce compte existe, un e-mail vient de partir.")}
