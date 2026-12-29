@@ -274,7 +274,7 @@ function gestion(){
   if(S.open)return detail(S.orders.find(o=>o.id===S.open));
   const n=S.orders.filter(o=>o.status==="a_confirmer").length;
   const T={commandes,nouvelle,menu,reglages};
-  return`<header class="top"><div class="row sp"><h1>${{commandes:"Commandes",nouvelle:S.D?.edit?"Modifier la commande":"Nouvelle commande",menu:"Menu",reglages:"Réglages"}[S.tab]}</h1></div></header>
+  return`<header class="top"><div class="row sp"><h1>${{commandes:"Commandes",nouvelle:S.D?.edit?"Modifier la commande":"Nouvelle commande",menu:"Menu",reglages:"Réglages"}[S.tab]}</h1></div>${demo?"":`<div class="sm" style="opacity:.85">Gérante · ${esc(S.user.email)}</div>`}</header>
   <main class="wrap" ${S.tab==="nouvelle"?'style="padding-bottom:230px"':""}>${S.oerr?`<p class="box err">${esc(S.oerr)}</p>`:""}${T[S.tab]()}</main>
   <nav class="bar tabs">${[["commandes","Commandes"+(n?` (${n})`:"")],["nouvelle","Nouvelle"],["menu","Menu"],["reglages","Réglages"]].map(([k,l])=>`<button data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':""}>${l}</button>`).join("")}</nav>`;
 }
@@ -355,9 +355,9 @@ const pdfFor=o=>{const k=JSON.stringify([o,S.shop.settings]);if(pdf.k!==k){pdf={
 const mapUrl=a=>"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(a+", Conakry");
 function livraisons(){
   const A=S.orders.filter(o=>o.status==="livraison"),B=S.orders.filter(o=>o.status==="livree"),cash=B.filter(o=>o.paid&&o.method==="Espèces").reduce((s,o)=>s+reste(o),0);
-  return`<header class="top"><div><h1>Mes livraisons</h1></div></header><main class="wrap">${S.oerr?`<p class="box err">${esc(S.oerr)}</p>`:""}<div class="day"><div><strong>${A.length}</strong>à livrer</div><div><strong>${fmt(cash)}</strong>GNF en espèces à remettre</div></div>
+  return`<header class="top"><div><h1>Mes livraisons</h1><span class="sm" style="opacity:.85">Livreur · ${esc(S.user.email)}</span></div></header><main class="wrap">${S.oerr?`<p class="box err">${esc(S.oerr)}</p>`:""}<div class="day"><div><strong>${A.length}</strong>à livrer</div><div><strong>${fmt(cash)}</strong>GNF en espèces à remettre</div></div>
   ${A.map(o=>`<article class="fac" style="margin-top:14px"><section class="stack"><h2>${esc(o.name)}</h2><p>${esc(o.area)}${o.date?`<br>Pour : ${dj(o.date)}`:""}${o.note?`<br>Précisions : ${esc(o.note)}`:""}</p><p>${o.lines.map(l=>`${l.q} × ${esc(l.n)}`).join("<br>")}</p><p class="px">${o.paid?"Déjà payée":"À encaisser : "+gnf(reste(o))}</p>
-   <div class="row"><a class="btn g" href="tel:+${o.phone}">Appeler</a><a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${o.phone}">WhatsApp</a><a class="btn g" target="_blank" rel="noopener" href="${esc(mapUrl(o.area))}">Carte</a></div><button class="or w" data-a="mydeliver" data-id="${esc(o.id)}">Livrée</button></section></article>`).join("")||`<p class="box" style="margin-top:14px">Aucune livraison en attente.</p>`}
+   <div class="row"><a class="btn g" href="tel:+${o.phone}">Appeler</a><a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${o.phone}">WhatsApp</a><a class="btn g" target="_blank" rel="noopener" href="${esc(mapUrl(o.area))}">Carte</a></div><button class="or w" data-a="mydeliver" data-id="${esc(o.id)}">Livrée</button></section></article>`).join("")||`<p class="box" style="margin-top:14px">Aucune livraison en attente. Une commande apparaît ici quand la gérante touche « Partie en livraison » et vous choisit.</p>`}
   ${B.length?`<h2 style="margin-top:26px">Livrées aujourd’hui</h2>${B.map(o=>`<div class="row sp" style="padding:10px 0;border-bottom:1px solid var(--line)"><span>${esc(o.name)}</span><b>${o.paid?gnf(reste(o))+" · "+esc(o.method):"Non payée"}</b></div>`).join("")}`:""}
   <button class="w" style="margin-top:26px" data-a="logout">Se déconnecter</button></main>`;
 }
